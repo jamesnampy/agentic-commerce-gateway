@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic Checkout Demo</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  main { max-width: 1240px; margin: 0 auto; padding: 20px 24px 48px; display: grid; gap: 20px;
+         grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; padding: 16px; } }
+
+  .step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .step-num { width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); color: var(--muted);
+              display: grid; place-items: center; font-weight: 700; font-size: 12px; flex: none; }
+  .step.active .step-num { background: var(--accent); color: #fff; }
+
+  .products { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+  .product { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; background: var(--surface); }
+  .product .title { font-weight: 600; min-height: 42px; }
+  .product .price { color: var(--muted); margin: 4px 0 10px; }
+  .qty { display: flex; align-items: center; gap: 8px; }
+  .qty button { width: 30px; height: 30px; padding: 0; }
+  .qty span { min-width: 18px; text-align: center; font-weight: 600; }
+
+  .scenario-story { font-size: 13px; }
+  .scenario-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .scenario-row select { flex: 1; min-width: 220px; }
+
+  /* Trusted Surface: visually distinct from the agent's UI on purpose */
+  .ts { border: 2px solid var(--p-agent); border-radius: 14px; background: var(--surface); overflow: hidden; }
+  .ts-head { background: var(--p-agent); color: #fff; padding: 10px 16px; display: flex; align-items: center; gap: 10px; }
+  .ts-head .lock { font-size: 16px; }
+  .ts-body { padding: 16px; }
+  .ts table { width: 100%; border-collapse: collapse; }
+  .ts td { padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .ts td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .ts tr.total td { font-weight: 700; border-bottom: none; font-size: 15px; }
+  .ts .meta { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin-bottom: 12px; font-size: 13px; }
+  .ts .meta dt { color: var(--muted); }
+  .ts .meta dd { margin: 0; }
+  .ts .actions { display: flex; gap: 10px; margin-top: 14px; }
+  .ts .actions button { flex: 1; }
+
+  .live h2 { display: flex; align-items: center; gap: 8px; }
+  .steps { list-style: none; padding: 0; margin: 0; }
+  .steps li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
+  .steps li:last-child { border-bottom: none; }
+  .steps .lbl .from { font-weight: 600; }
+  .steps li.bad .lbl { color: var(--bad); }
+  .steps li.okc .lbl { color: var(--ok); }
+  .steps .arrow { color: var(--muted); }
+  .empty { color: var(--muted); font-size: 13px; padding: 16px 0; text-align: center; }
+  .hidden { display: none !important; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>Baseline Tennis Supply · Agentic checkout</h1>
+    <div class="sub">Sandbox: UCP checkout · AP2 mandates · acquirer gateway → ISO 8583 → issuer simulator</div>
+  </div>
+  <nav class="nav"><a class="active" href="/demo">Demo</a><a id="nav-trace" href="/trace">Tracer</a></nav>
+</header>
+
+<main>
+  <section class="stack">
+    <div class="card step active" id="step-1">
+      <div class="step-head"><div class="step-num">1</div><h2>Tell your agent what to buy</h2></div>
+      <div class="products" id="products"></div>
+    </div>
+
+    <div class="card step" id="step-2">
+      <div class="step-head"><div class="step-num">2</div><h2>Choose what happens</h2></div>
+      <div class="scenario-row">
+        <select id="scenario"></select>
+        <button class="primary" id="go">Ask agent to check out</button>
+      </div>
+      <p class="scenario-story muted" id="story"></p>
+    </div>
+
+    <div class="step hidden" id="step-3">
+      <div class="ts">
+        <div class="ts-head"><span class="lock">🔒</span>
+          <div><strong>Trusted Surface</strong> · Agent Provider<div style="font-size:12px;opacity:.85">
+            Not the agent. You're signing exactly what's shown below.</div></div></div>
+        <div class="ts-body" id="ts-body"></div>
+      </div>
+    </div>
+
+    <div class="card step hidden" id="step-4">
+      <div class="step-head"><div class="step-num">4</div><h2>Result</h2></div>
+      <div id="result"></div>
+      <div class="row" style="margin-top:12px">
+        <a class="btn" id="trace-link" href="/trace">Open this run in the tracer →</a>
+        <span class="spacer"></span>
+        <button id="again">New run</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="card live">
+    <div class="row" style="margin-bottom:8px">
+      <h2>Live trace</h2><span class="spacer"></span>
+      <span class="pill" id="run-id">no run</span>
+    </div>
+    <div class="legend" id="legend"></div>
+    <ol class="steps" id="steps"><li class="empty" style="display:block">Start a run to see each message between parties.</li></ol>
+  </aside>
+</main>
+
+<script src="/static/common.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let META, RUN = null;
+const cart = { racket_pro_98: 1, balls_4pk: 2, string_poly: 0 };
+
+const money = c => `$${(c / 100).toFixed(2)}`;
+
+function renderProducts() {
+  $("products").innerHTML = META.catalog.map(p => `
+    <div class="product">
+      <div class="title">${esc(p.title)}</div>
+      <div class="price">${money(p.price)}</div>
+      <div class="qty">
+        <button aria-label="less" data-id="${p.id}" data-d="-1">−</button>
+        <span>${cart[p.id] || 0}</span>
+        <button aria-label="more" data-id="${p.id}" data-d="1">+</button>
+      </div>
+    </div>`).join("");
+  $("products").querySelectorAll("button").forEach(b => b.onclick = () => {
+    cart[b.dataset.id] = Math.max(0, Math.min(9, (cart[b.dataset.id] || 0) + Number(b.dataset.d)));
+    renderProducts();
+  });
+}
+
+function renderScenarios() {
+  const groups = { "Normal": [], "Attacks by the agent": [], "Attacks by a merchant": [], "Edge cases": [] };
+  for (const s of META.scenarios) {
+    const g = s.id === "happy" ? "Normal" : s.attacker === "agent" ? "Attacks by the agent"
+            : s.attacker === "merchant" ? "Attacks by a merchant" : "Edge cases";
+    groups[g].push(s);
+  }
+  $("scenario").innerHTML = Object.entries(groups).map(([g, list]) =>
+    `<optgroup label="${g}">${list.map(s => `<option value="${s.id}">${esc(s.title)}</option>`).join("")}</optgroup>`).join("");
+  const upd = () => {
+    const s = META.scenarios.find(x => x.id === $("scenario").value);
+    const exp = s.expect.result === "approved" ? "Expected: approved."
+      : `Expected: ${s.expect.result} by ${PARTY_SHORT[s.expect.stopped_by]} (${s.expect.code}).`;
+    $("story").textContent = `${s.story} ${exp}`;
+  };
+  $("scenario").onchange = upd; upd();
+}
+
+function renderLegend() {
+  $("legend").innerHTML = META.parties.map(p =>
+    `<span class="row p-${p.id}"><span class="dot party"></span>${esc(PARTY_SHORT[p.id])}</span>`).join("");
+}
+
+function renderSteps(run) {
+  $("run-id").textContent = run.id;
+  const items = run.events.filter(e => e.kind === "request" || e.kind === "note" || (e.kind === "check" && e.ok === false));
+  $("steps").innerHTML = items.map(e => {
+    const cls = e.ok === false ? "bad" : "";
+    if (e.kind === "request") {
+      return `<li class="p-${e.src}"><span class="dot party" style="margin-top:6px"></span>
+        <span class="lbl"><span class="from">${esc(PARTY_SHORT[e.src])}</span> <span class="arrow">→</span>
+        <span class="from">${esc(PARTY_SHORT[e.dst])}</span> · ${esc(e.label)}</span></li>`;
+    }
+    return `<li class="p-${e.src} ${cls}"><span class="dot party" style="margin-top:6px"></span>
+      <span class="lbl">${e.kind === "check" ? "✗ " : ""}${esc(e.label)}${e.code ? ` <span class="mono">(${esc(e.code)})</span>` : ""}</span></li>`;
+  }).join("") || `<li class="empty" style="display:block">No events yet.</li>`;
+  const checks = run.events.filter(e => e.kind === "check");
+  const passed = checks.filter(c => c.ok).length;
+  $("steps").insertAdjacentHTML("beforeend",
+    `<li style="display:block" class="muted">${passed}/${checks.length} verification checks passed ·
+     <a href="/trace?run=${run.id}">see all ${run.events.length} events</a></li>`);
+  $("trace-link").href = `/trace?run=${run.id}`;
+  $("nav-trace").href = `/trace?run=${run.id}`;
+}
+
+function renderTrustedSurface(d) {
+  const rows = d.items.map(i => `<tr><td>${i.quantity} × ${esc(i.title)}</td><td>$${i.amount}</td></tr>`).join("");
+  $("ts-body").innerHTML = `
+    <dl class="meta">
+      <dt>Merchant</dt><dd><strong>${esc(d.merchant)}</strong> · ${esc(d.merchant_website)}</dd>
+      <dt>Checkout</dt><dd class="mono">${esc(d.checkout_id)}</dd>
+      <dt>Pay with</dt><dd>${esc(d.pay_with)} (network token issued per purchase)</dd>
+    </dl>
+    <table>
+      ${rows}
+      <tr><td class="muted">Subtotal</td><td>$${d.totals.subtotal}</td></tr>
+      <tr><td class="muted">Tax</td><td>$${d.totals.tax}</td></tr>
+      <tr class="total"><td>Total</td><td>${esc(d.total)}</td></tr>
+    </table>
+    <p class="muted" style="font-size:12px;margin:10px 0 0">Approving signs a Checkout Mandate (bound to the merchant-signed cart)
+      and a Payment Mandate (bound to this amount, payee and card). Both expire in 10 minutes.</p>
+    <div class="actions">
+      <button class="danger" id="decline">Decline</button>
+      <button class="primary" id="approve">Approve ${esc(d.total)}</button>
+    </div>`;
+  $("approve").onclick = () => decide(true);
+  $("decline").onclick = () => decide(false);
+}
+
+function showResult(run) {
+  $("step-3").classList.add("hidden");
+  $("step-4").classList.remove("hidden");
+  $("step-4").classList.add("active");
+  const s = META.scenarios.find(x => x.id === run.scenario);
+  const matched = run.outcome && run.outcome.result === s.expect.result && (run.outcome.code || null) === s.expect.code;
+  $("result").innerHTML = outcomeBanner(run.outcome) +
+    (run.scenario !== "happy" && run.outcome.result !== "approved" ?
+      `<p class="muted" style="margin:10px 0 0">${matched ? "✓ Stopped where expected." : "⚠ Unexpected outcome for this scenario."}
+       Open the tracer to see the exact check that failed and the messages around it.</p>` : "");
+  $("step-4").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function go() {
+  const line_items = Object.entries(cart).filter(([, q]) => q > 0).map(([id, q]) => ({ item: { id }, quantity: q }));
+  if (!line_items.length) { alert("Add at least one item."); return; }
+  $("go").disabled = true;
+  $("step-4").classList.add("hidden");
+  try {
+    RUN = await api("/api/runs", { method: "POST", body: { scenario: $("scenario").value, line_items } });
+    renderSteps(RUN);
+    if (RUN.phase === "awaiting_approval") {
+      renderTrustedSurface(RUN.display);
+      $("step-3").classList.remove("hidden");
+      $("step-3").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } else {
+      showResult(RUN);
+    }
+  } catch (e) { alert(e.message); }
+  $("go").disabled = false;
+}
+
+async function decide(approved) {
+  $("approve").disabled = $("decline").disabled = true;
+  RUN = await api(`/api/runs/${RUN.id}/decision`, { method: "POST", body: { approved } });
+  renderSteps(RUN);
+  showResult(RUN);
+}
+
+$("go").onclick = go;
+$("again").onclick = () => { $("step-4").classList.add("hidden"); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+(async () => {
+  META = await api("/api/meta");
+  renderProducts(); renderScenarios(); renderLegend();
+})();
+</script>
+</body>
+</html>

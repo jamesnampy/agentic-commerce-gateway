@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic Payment Tracer</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; padding: 16px 24px 40px; align-items: start; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; padding: 16px; } }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 24px 0; }
+  .controls select { min-width: 280px; }
+  .scenario-btns { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 24px 0; }
+  .scenario-btns button { font-size: 12px; padding: 5px 10px; font-weight: 500; }
+  .scenario-btns .lbl { font-size: 12px; color: var(--muted); align-self: center; margin-right: 4px; }
+  .head-info { padding: 12px 24px 0; display: grid; gap: 8px; }
+
+  .lanes { position: relative; overflow-x: auto; }
+  .lane-inner { min-width: 760px; position: relative; }
+  .lane-head { display: grid; grid-template-columns: repeat(5, 1fr); position: sticky; top: 0; z-index: 2;
+               background: var(--surface); border-bottom: 1px solid var(--border); }
+  .lane-head div { padding: 10px 6px; text-align: center; font-weight: 700; font-size: 12px; }
+  .lane-head div span.dot { margin-right: 6px; }
+  .lifeline { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--border); transform: translateX(-1px); }
+  .rows { position: relative; padding: 6px 0 12px; }
+  .ev { display: grid; grid-template-columns: repeat(5, 1fr); position: relative; cursor: pointer; min-height: 30px; align-items: center; }
+  .ev:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .ev.sel { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .ev .seq { position: absolute; left: 4px; font-size: 10px; color: var(--muted); font-family: var(--mono); }
+
+  .msg { position: relative; height: 30px; }
+  .msg .line { position: absolute; top: 18px; height: 2px; background: var(--p); }
+  .msg .line::after { content: ""; position: absolute; top: -4px; border: 5px solid transparent; }
+  .msg.rtl .line::after { left: -6px; border-right-color: var(--p); }
+  .msg.ltr .line::after { right: -6px; border-left-color: var(--p); }
+  .msg.response .line { background: repeating-linear-gradient(90deg, var(--p) 0 6px, transparent 6px 10px); }
+  .msg .txt { position: absolute; top: 0; left: 0; right: 0; text-align: center; font-size: 12px; white-space: nowrap;
+              overflow: hidden; text-overflow: ellipsis; padding: 0 8px; }
+  .msg.bad .txt { color: var(--bad); font-weight: 600; }
+
+  /* Chips start at their party's lifeline and extend toward the open side of the diagram. */
+  .chip { justify-self: start; margin-left: calc(50% - 8px); max-width: 240%; font-size: 11.5px; padding: 3px 9px; border-radius: 999px; z-index: 1;
+          background: var(--surface); border: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip.p-gateway, .chip.p-issuer { justify-self: end; margin-left: 0; margin-right: calc(50% - 8px); }
+  .chip.check.ok { border-color: color-mix(in srgb, var(--ok) 40%, transparent); color: var(--ok); }
+  .chip.check.bad { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); font-weight: 700; }
+  .chip.note { border-color: var(--p); color: var(--text); }
+  .chip.note.bad { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); font-weight: 600; }
+
+  .detail { position: sticky; top: 72px; max-height: calc(100vh - 90px); overflow: auto; }
+  .detail h2 { margin-bottom: 6px; }
+  .detail .tok { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 10px; }
+  .detail .tok .path { font-family: var(--mono); font-size: 11px; color: var(--muted); word-break: break-all; }
+  .toggles { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+  .toggles label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .summary-checks { display: flex; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>Agentic payment tracer</h1>
+    <div class="sub">Every message and verification check between agent, credential provider, merchant, acquirer and issuer</div>
+  </div>
+  <nav class="nav"><a id="nav-demo" href="/demo">Demo</a><a class="active" href="/trace">Tracer</a></nav>
+</header>
+
+<div class="controls">
+  <select id="runs"></select>
+  <button id="refresh">Refresh</button>
+  <div class="toggles">
+    <label><input type="checkbox" id="show-checks" checked> passing checks</label>
+    <label><input type="checkbox" id="show-resp" checked> responses</label>
+  </div>
+</div>
+<div class="scenario-btns" id="scenario-btns"><span class="lbl">Run a scenario:</span></div>
+<div class="head-info" id="head-info"></div>
+
+<div class="layout">
+  <section class="card" style="padding:0">
+    <div class="lanes"><div class="lane-inner" id="lane-inner">
+      <div class="lane-head" id="lane-head"></div>
+      <div class="rows" id="rows"><div class="muted" style="padding:24px;text-align:center">No run selected.</div></div>
+    </div></div>
+  </section>
+  <aside class="card detail" id="detail">
+    <h2>Details</h2>
+    <p class="muted">Select a message or check. JWS, detached JWS and SD-JWT values are decoded automatically (signatures are not re-verified in the browser).</p>
+  </aside>
+</div>
+
+<script src="/static/common.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const IDX = { agent: 0, cp: 1, merchant: 2, gateway: 3, issuer: 4 };
+let META, RUN = null, SEL = null, POLL = null;
+
+function lanes() {
+  $("lane-head").innerHTML = META.parties.map(p =>
+    `<div class="p-${p.id}"><span class="dot party"></span>${esc(p.label)}</div>`).join("");
+  document.querySelectorAll(".lifeline").forEach(n => n.remove());
+  META.parties.forEach((p, i) => {
+    const l = document.createElement("div");
+    l.className = "lifeline"; l.style.left = `${(i + 0.5) * 20}%`;
+    $("lane-inner").prepend(l);
+  });
+}
+
+function row(e) {
+  const showChecks = $("show-checks").checked, showResp = $("show-resp").checked;
+  if (e.kind === "check" && e.ok && !showChecks) return "";
+  if (e.kind === "response" && !showResp) return "";
+  const sel = SEL === e.seq ? " sel" : "";
+  if (e.kind === "request" || e.kind === "response") {
+    const a = IDX[e.src], b = IDX[e.dst], lo = Math.min(a, b), hi = Math.max(a, b), span = hi - lo + 1;
+    const inset = `calc(${50 / span}% )`;
+    const dir = b > a ? "ltr" : "rtl";
+    const bad = e.ok === false ? " bad" : "";
+    return `<div class="ev${sel}" data-seq="${e.seq}"><span class="seq">${e.seq}</span>
+      <div class="msg ${e.kind} ${dir}${bad} p-${e.src}" style="grid-column:${lo + 1} / ${hi + 2}">
+        <div class="txt" title="${esc(e.label)}">${esc(e.label)}${e.code ? ` · ${esc(e.code)}` : ""}</div>
+        <div class="line" style="left:${inset};right:${inset}"></div>
+      </div></div>`;
+  }
+  const cls = e.kind === "check" ? `check ${e.ok ? "ok" : "bad"}` : `note${e.ok === false ? " bad" : ""}`;
+  const icon = e.kind === "check" ? (e.ok ? "✓ " : "✗ ") : "";
+  return `<div class="ev${sel}" data-seq="${e.seq}"><span class="seq">${e.seq}</span>
+    <div class="chip ${cls} p-${e.src}" style="grid-column:${IDX[e.src] + 1}" title="${esc(e.label)}">${icon}${esc(e.label)}${e.code && !e.ok ? ` (${esc(e.code)})` : ""}</div></div>`;
+}
+
+function render() {
+  if (!RUN) return;
+  $("rows").innerHTML = RUN.events.map(row).join("");
+  $("rows").querySelectorAll(".ev").forEach(n => n.onclick = () => select(Number(n.dataset.seq)));
+  const checks = RUN.events.filter(e => e.kind === "check");
+  const byParty = {};
+  checks.forEach(c => { byParty[c.src] = byParty[c.src] || { ok: 0, bad: 0 }; byParty[c.src][c.ok ? "ok" : "bad"]++; });
+  const failed = checks.find(c => !c.ok);
+  $("head-info").innerHTML = `
+    <div class="row" style="flex-wrap:wrap"><strong>${esc(RUN.title)}</strong>
+      <span class="pill mono">${esc(RUN.id)}</span>
+      ${RUN.attacker ? `<span class="pill bad">attacker: ${esc(PARTY_SHORT[RUN.attacker])}</span>` : ""}
+      <span class="pill">${esc(RUN.phase.replace(/_/g, " "))}</span>
+      <span class="muted">${esc(RUN.story)}</span></div>
+    ${RUN.outcome ? outcomeBanner(RUN.outcome) : `<div class="banner warn"><strong>Waiting for the user on the Trusted Surface…</strong>
+      <span class="muted">Approve or decline in the <a href="/demo">demo</a>; this view updates automatically.</span></div>`}
+    <div class="summary-checks">${Object.entries(byParty).map(([p, c]) =>
+      `<span class="pill ${c.bad ? "bad" : "ok"} p-${p}"><span class="dot party"></span>${esc(PARTY_SHORT[p])}: ${c.ok}✓${c.bad ? ` ${c.bad}✗` : ""}</span>`).join("")}
+      ${failed ? `<button style="font-size:12px;padding:3px 10px" onclick="select(${failed.seq}, true)">Jump to failed check</button>` : ""}</div>`;
+  $("nav-demo").href = "/demo";
+}
+
+function select(seq, scroll) {
+  SEL = seq;
+  const e = RUN.events.find(x => x.seq === seq);
+  render();
+  const toks = findTokens(e.payload);
+  $("detail").innerHTML = `
+    <div class="row p-${e.src}" style="margin-bottom:6px"><span class="dot party"></span>
+      <span class="pill">${esc(e.kind)}</span>
+      ${e.ok === true ? `<span class="pill ok">ok</span>` : e.ok === false ? `<span class="pill bad">failed${e.code ? " · " + esc(e.code) : ""}</span>` : ""}
+      <span class="spacer"></span><span class="muted mono">#${e.seq}</span></div>
+    <h2>${esc(e.label)}</h2>
+    <p class="muted" style="margin:4px 0 10px">${esc(PARTY_SHORT[e.src])}${e.dst ? " → " + esc(PARTY_SHORT[e.dst]) : ""}</p>
+    ${e.payload != null ? `<pre class="json">${esc(JSON.stringify(truncateTokens(e.payload), null, 2))}</pre>` : `<p class="muted">No payload.</p>`}
+    ${toks.length ? `<h3 style="margin-top:14px">Decoded tokens (${toks.length})</h3>` + toks.map(t => `
+      <div class="tok"><div class="row"><span class="pill">${esc(t.kind)}</span></div>
+        <div class="path">${esc(t.path)}</div>
+        <pre class="json" style="margin-top:6px">${esc(JSON.stringify({ header: t.header,
+          payload: typeof t.payload === "object" ? truncateTokens(t.payload) : t.payload,
+          ...(t.disclosures ? { disclosures: truncateTokens(t.disclosures) } : {}) }, null, 2))}</pre></div>`).join("") : ""}`;
+  if (scroll) document.querySelector(`.ev[data-seq="${seq}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+async function loadRuns(selectId) {
+  const runs = await api("/api/runs");
+  $("runs").innerHTML = runs.length ? runs.map(r => {
+    const o = r.outcome;
+    const tag = !o ? "awaiting approval" : o.result === "approved" ? "approved" : `${o.result} · ${o.code}`;
+    return `<option value="${r.id}">${new Date(r.created * 1000).toLocaleTimeString()} — ${esc(r.title)} — ${esc(tag)}</option>`;
+  }).join("") : `<option value="">No runs yet — run a scenario</option>`;
+  const id = selectId || (runs[0] && runs[0].id);
+  if (id) { $("runs").value = id; await loadRun(id); }
+}
+
+async function loadRun(id) {
+  RUN = await api(`/api/runs/${id}`);
+  SEL = null;
+  history.replaceState(null, "", `/trace?run=${id}`);
+  render();
+  clearInterval(POLL);
+  if (RUN.phase !== "done") POLL = setInterval(async () => {
+    const next = await api(`/api/runs/${id}`);
+    if (next.events.length !== RUN.events.length || next.phase !== RUN.phase) { RUN = next; render(); }
+    if (next.phase === "done") { clearInterval(POLL); loadRuns(id); }
+  }, 1500);
+  const failed = RUN.events.find(e => e.kind === "check" && !e.ok);
+  if (failed) select(failed.seq, false);
+}
+
+(async () => {
+  META = await api("/api/meta");
+  lanes();
+  META.scenarios.forEach(s => {
+    const b = document.createElement("button");
+    b.textContent = s.title;
+    if (s.attacker) b.style.borderColor = "var(--bad)";
+    b.onclick = async () => { b.disabled = true; const r = await api(`/api/runs/auto/${s.id}`, { method: "POST" }); await loadRuns(r.id); b.disabled = false; };
+    $("scenario-btns").appendChild(b);
+  });
+  $("runs").onchange = () => loadRun($("runs").value);
+  $("refresh").onclick = () => loadRuns(RUN && RUN.id);
+  $("show-checks").onchange = render;
+  $("show-resp").onchange = render;
+  await loadRuns(new URLSearchParams(location.search).get("run"));
+})();
+</script>
+</body>
+</html>
