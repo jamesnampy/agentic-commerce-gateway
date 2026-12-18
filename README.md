@@ -117,3 +117,11 @@ The build follows **UCP `2026-08-25`** (checkout + AP2 Mandates extension) and *
 1. **Phase 2: Human-not-present.** Open mandates with `cnf` keys, agent-signed closed mandates (KB-JWT), and the `amount_range` / `allowed_payees` / `budget` / `agent_recurrence` constraints. Budget state lives at the gateway or CP.
 2. **Phase 3: Agent identity (PAP).** Add an identity check alongside the mandate checks once the Personal Agent Protocol spec is available.
 3. **Network mapping.** Replace the PLACEHOLDER fields with Visa and Mastercard agentic field definitions. Add a second adapter (e.g. a processor sandbox) behind the same API.
+
+## Live deployment (Cloudflare)
+
+Live at **https://acg.jamesvibecode.com** (`/demo` and `/trace`), running on Cloudflare Python Workers.
+
+- Static assets serve the pages. Everything else goes to one Durable Object, which runs the unchanged FastAPI app in-process, so a demo run survives between "start" and "approve".
+- When the Durable Object starts cold, it replays all scenarios so the tracer is never empty. The first request after an idle period takes about 10 s.
+- Deploy: `cd cloudflare && ./build.sh deploy` (needs `uv`, and a Wrangler login). Local run in the Workers runtime: `./build.sh dev`.

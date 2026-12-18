@@ -92,7 +92,8 @@ async def get_run(run_id: str):
     return RUNS[run_id].full()
 
 
-app.mount("/static", StaticFiles(directory=WEB), name="static")
+if WEB.is_dir():  # absent on Cloudflare, where the pages are served as static assets
+    app.mount("/static", StaticFiles(directory=WEB), name="static")
 app.mount("/agent", agent.app)
 app.mount("/cp", credential_provider.app)
 app.mount("/merchant", merchant.app)
